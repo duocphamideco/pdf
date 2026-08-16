@@ -219,7 +219,7 @@ button{cursor:pointer}
 <div id="app" class="hidden">
   <header class="topbar">
     <div class="logo-mark">I</div>
-    <div class="title-wrap"><b>IDECO PDF Studio Pro</b><small>PDF Editor • Merge • Sign • Highlight • Export • Build PRO FIX 10 • Remember Login + Password Eye</small></div>
+    <div class="title-wrap"><b>IDECO PDF Studio Pro</b><small>PDF Editor • Merge • Sign • Highlight • Export • Build PRO FIX 11 • Continuous PDF Merge + Global Pages</small></div>
     <div class="top-spacer"></div>
     <button class="secondary panel-toggle" id="toggleLeftBtn" title="Ẩn/hiện menu tệp">◀ Ẩn menu trái</button>
     <button class="secondary panel-toggle" id="toggleRightBtn" title="Ẩn/hiện thuộc tính">Ẩn menu phải ▶</button>
@@ -232,9 +232,9 @@ button{cursor:pointer}
       <div class="panel-head"><h3>Tệp PDF & tài nguyên</h3><span class="badge" id="fileCount">0 file</span></div>
       <div class="panel-body">
         <div id="dropzone" class="dropzone">
-          <b>Thêm PDF vào hồ sơ</b>
-          <p>Kéo thả hoặc chọn nhiều file. Rê thẻ file để đổi thứ tự ghép.</p>
-          <button class="primary" id="addPdfBtn">＋ Chọn PDF</button>
+          <b>Thêm PDF nối tiếp vào hồ sơ</b>
+          <p>PDF mới sẽ nối tiếp PDF hiện có thành một hồ sơ duy nhất. Rê thẻ file để đổi thứ tự ghép.</p>
+          <button class="primary" id="addPdfBtn">＋ Thêm PDF nối tiếp</button>
           <input id="pdfInput" type="file" accept="application/pdf" multiple hidden>
         </div>
         <div id="fileList" class="file-list"></div>
@@ -346,7 +346,8 @@ button{cursor:pointer}
         </div>
 
         <div class="section export-box">
-          <h4>Chuẩn hóa khổ giấy khi xuất</h4>
+          <h4>PDF TỔNG • Nối liên tục</h4>
+          <div class="note" style="margin-bottom:10px"><b>Thứ tự xuất:</b> PDF 1 → PDF 2 → PDF 3… thành <b>một file duy nhất</b>. Số trang trên thanh điều hướng là số trang của toàn bộ hồ sơ, không reset khi sang PDF tiếp theo.</div>
           <div class="row">
             <div class="field"><label>Khổ giấy</label>
               <select id="paperSize"><option value="original">Giữ kích thước gốc</option><option value="A4">A4</option><option value="A5">A5</option></select>
@@ -356,7 +357,11 @@ button{cursor:pointer}
             </div>
           </div>
           <div class="field"><label>Tên file xuất</label><input id="outputName" type="text" value="IDECO_PDF_DA_XU_LY.pdf"></div>
-          <button class="primary" id="exportBtn" style="width:100%">⬇ Xuất PDF tổng</button>
+          <label class="remember-row" style="margin:2px 0 10px">
+            <input id="printPageNumbers" type="checkbox" checked>
+            <span>Đánh số trang liên tục khi xuất: Trang 1 / Tổng số trang</span>
+          </label>
+          <button class="primary" id="exportBtn" style="width:100%">⬇ Xuất 1 PDF tổng đã nối</button>
           <button class="secondary" id="printBtn" style="width:100%;margin-top:8px">🖨 In / Chọn máy in</button>
           <div class="help" style="margin-top:7px">Nút In sẽ mở hộp thoại in của trình duyệt/hệ điều hành để chọn máy in, số bản, trang và các tùy chọn in.</div>
         </div>
@@ -376,7 +381,7 @@ button{cursor:pointer}
 <script type="module">
 const pdfjsLib = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs');
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
-const { PDFDocument, rgb, degrees } = window.PDFLib;
+const { PDFDocument, rgb, degrees, StandardFonts } = window.PDFLib;
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -564,53 +569,142 @@ const dz=$('#dropzone');
 dz.addEventListener('drop',e=>addFiles([...e.dataTransfer.files].filter(f=>f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf'))));
 
 async function addFiles(files){
+  const beforeTotal=totalPages();
+  let addedPages=0,addedFiles=0;
   for(const file of files){
     try{
       const bytes=new Uint8Array(await file.arrayBuffer());
       const pdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise;
       const doc={id:uid('doc'),name:file.name,bytes,pdf,numPages:pdf.numPages};
       state.docs.push(doc);
+      addedPages+=pdf.numPages;addedFiles++;
       if(!state.currentDocId) state.currentDocId=doc.id;
     }catch(e){console.error(e);toast('Không đọc được: '+file.name);}
   }
-  renderFileList(); await renderCurrent();
+  if(beforeTotal===0 && totalPages()>0) state.currentPage=1;
+  renderFileList();
+  await renderCurrent();
+  if(addedFiles){
+    toast(`Đã nối ${addedFiles} PDF (${addedPages} trang) • Hồ sơ hiện có ${totalPages()} trang liên tục.`);
+  }
   $('#pdfInput').value='';
 }
-function renderFileList(){
-  const list=$('#fileList'); list.innerHTML='';
-  state.docs.forEach((d,i)=>{
-    const item=document.createElement('div'); item.className='file-card'+(d.id===state.currentDocId?' active':''); item.dataset.id=d.id;
-    item.innerHTML=`<div class="drag-handle">☷</div><div class="file-meta"><div class="file-name">${escapeHtml(d.name)}</div><div class="file-sub">${d.numPages} trang • vị trí ${i+1}</div></div><button class="icon-btn danger" title="Xóa">×</button>`;
-    item.querySelector('.file-meta').onclick=()=>{state.currentDocId=d.id;state.currentPage=1;renderFileList();renderCurrent()};
-    item.querySelector('.icon-btn').onclick=()=>removeDoc(d.id);
-    list.appendChild(item);
-  });
-  $('#fileCount').textContent=state.docs.length+' file';
-}
-new Sortable($('#fileList'),{
-  animation:150,handle:'.drag-handle',
-  onEnd:evt=>{const [m]=state.docs.splice(evt.oldIndex,1);state.docs.splice(evt.newIndex,0,m);renderFileList();toast('Đã cập nhật thứ tự ghép PDF.');}
-});
-function removeDoc(id){
-  const idx=state.docs.findIndex(d=>d.id===id); if(idx<0)return;
-  state.docs.splice(idx,1); delete state.annotations[id];
-  if(state.currentDocId===id){state.currentDocId=state.docs[0]?.id||null;state.currentPage=1}
-  renderFileList();renderCurrent();
+
+function totalPages(){
+  return state.docs.reduce((sum,d)=>sum+d.numPages,0);
 }
 
-function getDoc(){return state.docs.find(d=>d.id===state.currentDocId)}
-function annoKey(docId=state.currentDocId,page=state.currentPage){return `${docId}:${page}`}
+function getDocStartPage(docId){
+  let start=1;
+  for(const d of state.docs){
+    if(d.id===docId) return start;
+    start+=d.numPages;
+  }
+  return 1;
+}
+
+function resolveGlobalPage(globalPage=state.currentPage){
+  const total=totalPages();
+  if(!total) return null;
+  const gp=clamp(Math.round(globalPage)||1,1,total);
+  let cursor=1;
+  for(const d of state.docs){
+    const end=cursor+d.numPages-1;
+    if(gp>=cursor && gp<=end){
+      return {
+        doc:d,
+        localPage:gp-cursor+1,
+        globalPage:gp,
+        startPage:cursor,
+        endPage:end,
+        totalPages:total
+      };
+    }
+    cursor=end+1;
+  }
+  return null;
+}
+
+function renderFileList(){
+  const list=$('#fileList'); list.innerHTML='';
+  let start=1;
+  state.docs.forEach((d,i)=>{
+    const end=start+d.numPages-1;
+    const item=document.createElement('div');
+    item.className='file-card'+(d.id===state.currentDocId?' active':'');
+    item.dataset.id=d.id;
+    item.innerHTML=`<div class="drag-handle">☷</div><div class="file-meta"><div class="file-name">${escapeHtml(d.name)}</div><div class="file-sub">Trang tổng ${start}${end>start?'–'+end:''} • ${d.numPages} trang • PDF ${i+1}</div></div><button class="icon-btn danger" title="Xóa PDF khỏi hồ sơ">×</button>`;
+    const thisStart=start;
+    item.querySelector('.file-meta').onclick=()=>{
+      state.currentDocId=d.id;
+      state.currentPage=thisStart;
+      state.selectedId=null;state.selectedIds.clear();state.editingId=null;
+      renderFileList();renderCurrent();
+    };
+    item.querySelector('.icon-btn').onclick=()=>removeDoc(d.id);
+    list.appendChild(item);
+    start=end+1;
+  });
+  $('#fileCount').textContent=`${state.docs.length} file • ${totalPages()} trang`;
+}
+
+new Sortable($('#fileList'),{
+  animation:150,handle:'.drag-handle',
+  onEnd:evt=>{
+    const current=resolveGlobalPage();
+    const [m]=state.docs.splice(evt.oldIndex,1);
+    state.docs.splice(evt.newIndex,0,m);
+    if(current && state.docs.some(d=>d.id===current.doc.id)){
+      state.currentDocId=current.doc.id;
+      state.currentPage=getDocStartPage(current.doc.id)+current.localPage-1;
+    }else{
+      state.currentPage=clamp(state.currentPage,1,Math.max(1,totalPages()));
+    }
+    renderFileList();renderCurrent();
+    toast(`Đã đổi thứ tự nối PDF • Tổng ${totalPages()} trang.`);
+  }
+});
+
+function removeDoc(id){
+  const idx=state.docs.findIndex(d=>d.id===id); if(idx<0)return;
+  const removed=state.docs[idx];
+  state.docs.splice(idx,1);
+  Object.keys(state.annotations).forEach(k=>{if(k.startsWith(id+':')) delete state.annotations[k]});
+  const total=totalPages();
+  if(!total){
+    state.currentDocId=null;state.currentPage=1;
+  }else{
+    state.currentPage=clamp(state.currentPage,1,total);
+    const r=resolveGlobalPage();
+    state.currentDocId=r?.doc.id||state.docs[0]?.id||null;
+  }
+  state.selectedId=null;state.selectedIds.clear();state.editingId=null;
+  renderFileList();renderCurrent();
+  toast(`Đã bỏ ${removed.name} • Hồ sơ còn ${totalPages()} trang.`);
+}
+
+function getDoc(){return resolveGlobalPage()?.doc||null}
+function annoKey(docId=null,page=null){
+  if(docId && page) return `${docId}:${page}`;
+  const r=resolveGlobalPage();
+  return r?`${r.doc.id}:${r.localPage}`:'none:0';
+}
 function getAnnos(){const k=annoKey(); return state.annotations[k]||(state.annotations[k]=[])}
 
 async function renderCurrent(){
-  const doc=getDoc();
-  if(!doc){
+  const resolved=resolveGlobalPage();
+  if(!resolved){
     $('#pageStage').classList.add('hidden');$('#emptyState').classList.remove('hidden');
-    $('#docStatus').textContent='Chưa mở tài liệu';$('#pageTotal').textContent='/ 0';return;
+    $('#docStatus').textContent='Chưa mở tài liệu';$('#pageTotal').textContent='/ 0';$('#fileCount').textContent='0 file • 0 trang';return;
   }
+
+  const {doc,localPage,globalPage,totalPages:total}=resolved;
+  state.currentPage=globalPage;
+  state.currentDocId=doc.id;
+  renderFileList();
+
   $('#emptyState').classList.add('hidden');$('#pageStage').classList.remove('hidden');
-  state.currentPage=Math.max(1,Math.min(state.currentPage,doc.numPages));
-  const page=await doc.pdf.getPage(state.currentPage);
+  const page=await doc.pdf.getPage(localPage);
   const baseViewport=page.getViewport({scale:1});
   const fitWidth=Math.max(360, $('#canvasArea').clientWidth-55);
   const fitScale=fitWidth/baseViewport.width;
@@ -620,8 +714,10 @@ async function renderCurrent(){
   canvas.width=Math.floor(viewport.width);canvas.height=Math.floor(viewport.height);
   $('#pageStage').style.width=canvas.width+'px';$('#pageStage').style.height=canvas.height+'px';
   await page.render({canvasContext:ctx,viewport}).promise;
-  $('#pageNumber').value=state.currentPage;$('#pageTotal').textContent='/ '+doc.numPages;
-  $('#docStatus').textContent=`${doc.name} • ${Math.round(baseViewport.width)}×${Math.round(baseViewport.height)} pt`;
+  $('#pageNumber').value=globalPage;
+  $('#pageNumber').max=total;
+  $('#pageTotal').textContent='/ '+total;
+  $('#docStatus').textContent=`Hồ sơ tổng: Trang ${globalPage}/${total} • PDF ${state.docs.indexOf(doc)+1}: ${doc.name} • trang gốc ${localPage}/${doc.numPages}`;
   renderAnnotations();
 }
 function renderAnnotations(){
@@ -1126,9 +1222,27 @@ function toggleProp(prop,btn){const a=selectedAnno();if(!a||!['text','replace'].
 $('#boldBtn').onclick=()=>toggleProp('bold',$('#boldBtn'));$('#italicBtn').onclick=()=>toggleProp('italic',$('#italicBtn'));$('#underlineBtn').onclick=()=>toggleProp('underline',$('#underlineBtn'));
 $$('.fmt[data-align]').forEach(b=>b.onclick=()=>{const a=selectedAnno();if(!a||!['text','replace'].includes(a.type))return;a.align=b.dataset.align;renderAnnotations();selectAnno(a.id)});
 
-$('#prevPage').onclick=()=>{if(state.currentPage>1){state.currentPage--;state.selectedId=null;state.selectedIds.clear();state.editingId=null;renderCurrent()}};
-$('#nextPage').onclick=()=>{const d=getDoc();if(d&&state.currentPage<d.numPages){state.currentPage++;state.selectedId=null;state.selectedIds.clear();state.editingId=null;renderCurrent()}};
-$('#pageNumber').onchange=()=>{const d=getDoc();if(!d)return;state.currentPage=clamp(+$('#pageNumber').value||1,1,d.numPages);state.selectedId=null;state.selectedIds.clear();state.editingId=null;renderCurrent()};
+$('#prevPage').onclick=()=>{
+  if(state.currentPage>1){
+    state.currentPage--;
+    state.selectedId=null;state.selectedIds.clear();state.editingId=null;
+    renderCurrent();
+  }
+};
+$('#nextPage').onclick=()=>{
+  const total=totalPages();
+  if(state.currentPage<total){
+    state.currentPage++;
+    state.selectedId=null;state.selectedIds.clear();state.editingId=null;
+    renderCurrent();
+  }
+};
+$('#pageNumber').onchange=()=>{
+  const total=totalPages();if(!total)return;
+  state.currentPage=clamp(+$('#pageNumber').value||1,1,total);
+  state.selectedId=null;state.selectedIds.clear();state.editingId=null;
+  renderCurrent();
+};
 $('#zoomIn').onclick=()=>{state.zoom=Math.min(2,state.zoom+.1);$('#zoomLabel').textContent=Math.round(state.zoom*100)+'%';renderCurrent()};
 $('#zoomOut').onclick=()=>{state.zoom=Math.max(.5,state.zoom-.1);$('#zoomLabel').textContent=Math.round(state.zoom*100)+'%';renderCurrent()};
 
@@ -1152,8 +1266,14 @@ window.addEventListener('keydown',e=>{
 
 async function buildProcessedPdfBytes(){
   const out=await PDFDocument.create();
+  const total=totalPages();
+  const addNumbers=$('#printPageNumbers')?.checked!==false;
+  const pageFont=addNumbers?await out.embedFont(StandardFonts.Helvetica):null;
+  let globalIndex=0;
+
   for(const d of state.docs){
     for(let p=0;p<d.numPages;p++){
+      globalIndex++;
       const [embedded]=await out.embedPdf(d.bytes,[p]);
       const srcW=embedded.width,srcH=embedded.height;
       const target=getTargetPage(srcW,srcH);
@@ -1161,8 +1281,23 @@ async function buildProcessedPdfBytes(){
       const scale=Math.min(target.w/srcW,target.h/srcH);
       const drawW=srcW*scale,drawH=srcH*scale,offX=(target.w-drawW)/2,offY=(target.h-drawH)/2;
       page.drawPage(embedded,{x:offX,y:offY,width:drawW,height:drawH});
+
       const anns=state.annotations[`${d.id}:${p+1}`]||[];
       for(const a of anns) await drawAnnotation(out,page,a,{offX,offY,drawW,drawH});
+
+      if(addNumbers && pageFont){
+        const label=`Trang ${globalIndex} / ${total}`;
+        const size=9;
+        const tw=pageFont.widthOfTextAtSize(label,size);
+        page.drawText(label,{
+          x:Math.max(8,(target.w-tw)/2),
+          y:7,
+          size,
+          font:pageFont,
+          color:rgb(.28,.32,.38),
+          opacity:.86
+        });
+      }
     }
   }
   return await out.save();
@@ -1181,7 +1316,7 @@ async function exportPdf(){
     a.href=url;a.download=name.endsWith('.pdf')?name:name+'.pdf';
     a.click();
     setTimeout(()=>URL.revokeObjectURL(url),3000);
-    toast('Đã xuất PDF tổng thành công.');
+    toast(`Đã xuất 1 PDF tổng gồm ${state.docs.length} file • ${totalPages()} trang liên tục.`);
   }catch(e){
     console.error(e);
     toast('Có lỗi khi xuất PDF: '+e.message);
